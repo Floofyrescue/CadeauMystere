@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Equations</title>
+<title>Équations</title>
 <link rel="stylesheet" href="lib/katex/katex.min.css">
 <style>
   :root {
@@ -39,7 +39,7 @@
 <div id="start">
   <h1 id="title"></h1>
   <p id="subtitle"></p>
-  <div class="go">Click to begin</div>
+  <div class="go">Clique pour commencer</div>
   <p id="error"></p>
 </div>
 
@@ -49,8 +49,8 @@
 </div>
 
 <div id="caption">
-  <div id="counter"><span>Equation <b id="num">0</b> of <span id="total">0</span></span>
-    <span id="hint">space pause · + / − speed · S skip to end · R restart</span></div>
+  <div id="counter"><span>Équation <b id="num">0</b> sur <span id="total">0</span></span>
+    <span id="hint">espace : pause · + / − : vitesse · S : aller à la fin · R : recommencer</span></div>
   <div id="eqbox"><div id="eq"></div></div>
 </div>
 
@@ -68,13 +68,13 @@
     items = (await Equations.loadEquations(cfg.displayDecimals)).map((it, i) => ({ ...it, n: i + 1 }));
   } catch (e) {
     document.getElementById("error").textContent =
-      "Couldn't load equations.txt. If you opened this file directly, run a local server (see README).";
+      "Impossible de charger equations.txt. Si tu as ouvert ce fichier directement, lance un serveur local (voir README).";
     return;
   }
   const shapes = items.filter((it) => it.pts.length > 1);
   document.getElementById("total").textContent = items.length;
 
-  // ---- geometry: fit all points into the stage ----
+  
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const s of shapes) for (const [x, y] of s.pts) {
     minX = Math.min(minX, x); maxX = Math.max(maxX, x);
@@ -99,10 +99,9 @@
     ictx.lineWidth = Math.max(1, Math.min(2.2, scale * 6));
   }
   const sx = (x) => offX + (x - minX) * scale;
-  const sy = (y) => offY + (maxY - y) * scale; // flip: math y goes up
+  const sy = (y) => offY + (maxY - y) * scale;
 
   function strokePart(pts, upto) {
-    // draw polyline from start to fractional index `upto`
     const whole = Math.floor(upto);
     ictx.beginPath();
     ictx.moveTo(sx(pts[0][0]), sy(pts[0][1]));
@@ -124,7 +123,7 @@
     return L;
   }
 
-  // ---- caption ----
+  
   const eqEl = document.getElementById("eq"), eqBox = document.getElementById("eqbox");
   const numEl = document.getElementById("num");
   function showEquation(it) {
