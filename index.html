@@ -144,7 +144,6 @@
     fit();
   }
 
-  // ---- animation state ----
   let idx = 0, progress = 0, speed = cfg.speed || 1, paused = false, last = 0, started = false;
 
   function redrawDone() {
@@ -153,7 +152,7 @@
   }
 
   function durationOf(it) {
-    // ms to draw one shape: based on how long it is on screen
+    
     const L = screenLength(it.pts);
     return Math.max(140, Math.min(1400, L * 9)) / speed;
   }
@@ -177,11 +176,11 @@
     requestAnimationFrame(frame);
   }
 
-  // the current stroke is re-drawn on the pen layer each frame, then committed to ink
+
   function redrawCurrent(it, p) {
     const upto = p * (it.pts.length - 1);
     if (p >= 1) { strokePart(it.pts, upto); return; }
-    // draw the partial stroke on the pen layer so it isn't accumulated twice
+
     const swap = ictx;
     pctx.lineCap = pctx.lineJoin = "round";
     pctx.strokeStyle = swap.strokeStyle; pctx.lineWidth = swap.lineWidth;
