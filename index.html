@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equations</title>
+<link rel="stylesheet" href="lib/katex/katex.min.css">
+<style>
+  :root {
+    --paper: #f6f1e7;
+    --ink: #1d1b19;
+    --muted: #8a8174;
+    --accent: #b5462f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink);
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; overflow: hidden; }
+  #stage { position: fixed; inset: 0 0 120px 0; }
+  #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #caption { position: fixed; left: 0; right: 0; bottom: 0; height: 120px;
+    border-top: 1px solid #ddd3c2; padding: 14px 28px 10px; display: flex; flex-direction: column; gap: 8px; }
+  #counter { font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+    display: flex; justify-content: space-between; }
+  #counter b { color: var(--accent); font-weight: 600; }
+  #eqbox { flex: 1; overflow: hidden; display: flex; align-items: center; white-space: nowrap; }
+  #eq { transform-origin: left center; font-size: 20px; }
+  #eq.message { font-size: 30px; font-style: italic; }
+  #hint { font-size: 12px; color: var(--muted); }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; background: var(--paper); cursor: pointer; z-index: 5; text-align: center; padding: 24px; }
+  #start h1 { font-weight: 400; font-size: clamp(36px, 7vw, 72px); margin: 0 0 12px; }
+  #start p { color: var(--muted); margin: 0 0 36px; font-size: 18px; max-width: 34em; }
+  #start .go { border: 1px solid var(--ink); padding: 12px 28px; letter-spacing: .15em; text-transform: uppercase; font-size: 14px; }
+  #start.hidden { display: none; }
+  #error { color: var(--accent); }
+</style>
+</head>
+<body>
+<div id="start">
+  <h1 id="title"></h1>
+  <p id="subtitle"></p>
+  <div class="go">Click to begin</div>
+  <p id="error"></p>
+</div>
+
+<div id="stage">
+  <canvas id="ink"></canvas>
+  <canvas id="pen"></canvas>
+</div>
+
+<div id="caption">
+  <div id="counter"><span>Equation <b id="num">0</b> of <span id="total">0</span></span>
+    <span id="hint">space pause · + / − speed · S skip to end · R restart</span></div>
+  <div id="eqbox"><div id="eq"></div></div>
+</div>
+
+<script src="config.js"></script>
+<script src="lib/katex/katex.min.js"></script>
+<script src="lib/equations.js"></script>
+<script>
+(async function () {
+  const cfg = window.GIFT_CONFIG;
+  document.getElementById("title").textContent = cfg.title;
+  document.getElementById("subtitle").textContent = cfg.subtitle;
+
+  let items;
+  try {
+    items = (await Equations.loadEquations(cfg.displayDecimals)).map((it, i) => ({ ...it, n: i + 1 }));
+  } catch (e) {
+    document.getElementById("error").textContent =
+      "Couldn't load equations.txt. If you opened this file directly, run a local server (see README).";
+    return;
+  }
+  const shapes = items.filter((it) => it.pts.length > 1);
+  document.getElementById("total").textContent = items.length;
+
+  // ---- geometry: fit all points into the stage ----
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const s of shapes) for (const [x, y] of s.pts) {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+  }
+
+  const stage = document.getElementById("stage");
+  const ink = document.getElementById("ink"), pen = document.getElementById("pen");
+  const ictx = ink.getContext("2d"), pctx = pen.getContext("2d");
+  let scale = 1, offX = 0, offY = 0, dpr = 1;
+
+  function layout() {
+    dpr = window.devicePixelRatio || 1;
+    const w = stage.clientWidth, h = stage.clientHeight, pad = 30;
+    for (const c of [ink, pen]) { c.width = w * dpr; c.height = h * dpr; }
+    scale = Math.min((w - 2 * pad) / (maxX - minX || 1), (h - 2 * pad) / (maxY - minY || 1));
+    offX = (w - (maxX - minX) * scale) / 2;
+    offY = (h - (maxY - minY) * scale) / 2;
+    for (const c of [ictx, pctx]) c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ictx.lineCap = ictx.lineJoin = "round";
+    ictx.strokeStyle = "#1d1b19";
+    ictx.lineWidth = Math.max(1, Math.min(2.2, scale * 6));
+  }
+  const sx = (x) => offX + (x - minX) * scale;
+  const sy = (y) => offY + (maxY - y) * scale; // flip: math y goes up
+
+  function strokePart(pts, upto) {
+    // draw polyline from start to fractional index `upto`
+    const whole = Math.floor(upto);
+    ictx.beginPath();
+    ictx.moveTo(sx(pts[0][0]), sy(pts[0][1]));
+    for (let i = 1; i <= whole && i < pts.length; i++) ictx.lineTo(sx(pts[i][0]), sy(pts[i][1]));
+    let tip = pts[Math.min(whole, pts.length - 1)];
+    if (whole < pts.length - 1) {
+      const f = upto - whole, a = pts[whole], b = pts[whole + 1];
+      tip = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+      ictx.lineTo(sx(tip[0]), sy(tip[1]));
+    }
+    ictx.stroke();
+    return tip;
+  }
+
+  function screenLength(pts) {
+    let L = 0;
+    for (let i = 1; i < pts.length; i++)
+      L += Math.hypot(sx(pts[i][0]) - sx(pts[i - 1][0]), sy(pts[i][1]) - sy(pts[i - 1][1]));
+    return L;
+  }
+
+  // ---- caption ----
+  const eqEl = document.getElementById("eq"), eqBox = document.getElementById("eqbox");
+  const numEl = document.getElementById("num");
+  function showEquation(it) {
+    numEl.textContent = it.n;
+    eqEl.className = "";
+    try { katex.render(it.latex, eqEl, { throwOnError: false, displayMode: false }); }
+    catch { eqEl.textContent = it.latex; }
+    fit();
+  }
+  function fit() {
+    eqEl.style.transform = "none";
+    const k = Math.min(1, eqBox.clientWidth / eqEl.scrollWidth);
+    eqEl.style.transform = `scale(${k})`;
+  }
+  function showMessage(text) {
+    eqEl.className = "message";
+    eqEl.textContent = text;
+    fit();
+  }
+
+  // ---- animation state ----
+  let idx = 0, progress = 0, speed = cfg.speed || 1, paused = false, last = 0, started = false;
+
+  function redrawDone() {
+    ictx.clearRect(0, 0, ink.width, ink.height);
+    for (let i = 0; i < idx; i++) if (items[i].pts.length > 1) strokePart(items[i].pts, items[i].pts.length - 1);
+  }
+
+  function durationOf(it) {
+    // ms to draw one shape: based on how long it is on screen
+    const L = screenLength(it.pts);
+    return Math.max(140, Math.min(1400, L * 9)) / speed;
+  }
+
+  function frame(now) {
+    const dt = Math.min(64, now - (last || now));
+    last = now;
+    if (!paused && idx < items.length) {
+      const it = items[idx];
+      if (progress === 0) showEquation(it);
+      if (it.pts.length < 2) { idx++; progress = 0; }
+      else {
+        progress += dt / durationOf(it);
+        const done = progress >= 1;
+        pctx.clearRect(0, 0, pen.width, pen.height);
+        redrawCurrent(it, Math.min(1, progress));
+        if (done) { idx++; progress = 0; }
+      }
+      if (idx >= items.length) finish();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // the current stroke is re-drawn on the pen layer each frame, then committed to ink
+  function redrawCurrent(it, p) {
+    const upto = p * (it.pts.length - 1);
+    if (p >= 1) { strokePart(it.pts, upto); return; }
+    // draw the partial stroke on the pen layer so it isn't accumulated twice
+    const swap = ictx;
+    pctx.lineCap = pctx.lineJoin = "round";
+    pctx.strokeStyle = swap.strokeStyle; pctx.lineWidth = swap.lineWidth;
+    const pts = it.pts, whole = Math.floor(upto);
+    pctx.beginPath();
+    pctx.moveTo(sx(pts[0][0]), sy(pts[0][1]));
+    for (let i = 1; i <= whole; i++) pctx.lineTo(sx(pts[i][0]), sy(pts[i][1]));
+    const a = pts[whole], b = pts[Math.min(whole + 1, pts.length - 1)], f = upto - whole;
+    const tx = sx(a[0] + (b[0] - a[0]) * f), ty = sy(a[1] + (b[1] - a[1]) * f);
+    pctx.lineTo(tx, ty);
+    pctx.stroke();
+    pctx.fillStyle = "#b5462f";
+    pctx.beginPath(); pctx.arc(tx, ty, 3.5, 0, Math.PI * 2); pctx.fill();
+  }
+
+  function finish() {
+    pctx.clearRect(0, 0, pen.width, pen.height);
+    if (cfg.endMessage) showMessage(cfg.endMessage);
+  }
+
+  function restart() {
+    idx = 0; progress = 0;
+    ictx.clearRect(0, 0, ink.width, ink.height);
+    pctx.clearRect(0, 0, pen.width, pen.height);
+  }
+
+  function skipToEnd() {
+    idx = items.length; progress = 0;
+    redrawDone();
+    numEl.textContent = items.length;
+    finish();
+  }
+
+  window.addEventListener("resize", () => { layout(); redrawDone(); fit(); });
+  window.addEventListener("keydown", (e) => {
+    if (!started) return;
+    if (e.key === " ") { paused = !paused; e.preventDefault(); }
+    else if (e.key === "+" || e.key === "=") speed = Math.min(40, speed * 1.5);
+    else if (e.key === "-" || e.key === "_") speed = Math.max(0.1, speed / 1.5);
+    else if (e.key === "s" || e.key === "S") skipToEnd();
+    else if (e.key === "r" || e.key === "R") restart();
+  });
+
+  document.getElementById("start").addEventListener("click", () => {
+    if (started) return;
+    started = true;
+    document.getElementById("start").classList.add("hidden");
+    layout();
+    requestAnimationFrame(frame);
+  });
+})();
+</script>
+</body>
+</html>
