@@ -7,10 +7,12 @@
 <link rel="stylesheet" href="lib/katex/katex.min.css">
 <style>
   :root {
-    --paper: #f6f1e7;
-    --ink: #1d1b19;
-    --muted: #8a8174;
-    --accent: #b5462f;
+    --paper: #fdf6f3;
+    --ink: #3a1830;
+    --muted: #9b7486;
+    --accent: #d52d00;
+    --flag: linear-gradient(to right, #d52d00 0 14.28%, #ef7627 0 28.57%, #ff9a56 0 42.85%,
+      #ffffff 0 57.14%, #d162a4 0 71.42%, #b55690 0 85.71%, #a30262 0);
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink);
@@ -18,7 +20,7 @@
   #stage { position: fixed; inset: 0 0 120px 0; }
   #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   #caption { position: fixed; left: 0; right: 0; bottom: 0; height: 120px;
-    border-top: 1px solid #ddd3c2; padding: 14px 28px 10px; display: flex; flex-direction: column; gap: 8px; }
+    border-top: 1px solid #f0dde4; padding: 14px 28px 10px; display: flex; flex-direction: column; gap: 8px; }
   #counter { font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
     display: flex; justify-content: space-between; }
   #counter b { color: var(--accent); font-weight: 600; }
@@ -33,10 +35,14 @@
   #start .go { border: 1px solid var(--ink); padding: 12px 28px; letter-spacing: .15em; text-transform: uppercase; font-size: 14px; }
   #start.hidden { display: none; }
   #error { color: var(--accent); }
+  .flag { height: 6px; width: 180px; background: var(--flag); border-radius: 3px; margin: 0 0 22px;
+    box-shadow: 0 0 0 1px #f0dde4; }
+  #caption::before { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 3px; background: var(--flag); }
 </style>
 </head>
 <body>
 <div id="start">
+  <div class="flag"></div>
   <h1 id="title"></h1>
   <p id="subtitle"></p>
   <div class="go">Clique pour commencer</div>
@@ -74,7 +80,6 @@
   const shapes = items.filter((it) => it.pts.length > 1);
   document.getElementById("total").textContent = items.length;
 
-  
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const s of shapes) for (const [x, y] of s.pts) {
     minX = Math.min(minX, x); maxX = Math.max(maxX, x);
@@ -95,13 +100,21 @@
     offY = (h - (maxY - minY) * scale) / 2;
     for (const c of [ictx, pctx]) c.setTransform(dpr, 0, 0, dpr, 0, 0);
     ictx.lineCap = ictx.lineJoin = "round";
-    ictx.strokeStyle = "#1d1b19";
-    ictx.lineWidth = Math.max(1, Math.min(2.2, scale * 6));
+    ictx.lineWidth = Math.max(1.6, Math.min(2.6, scale * 6));
   }
+
+  const FLAG = ["#d52d00", "#ef7627", "#ff9a56", "#d162a4", "#b55690", "#a30262"];
+  for (const s of shapes) {
+    const avgY = s.pts.reduce((a, p) => a + p[1], 0) / s.pts.length;
+    const t = (maxY - avgY) / (maxY - minY || 1); 
+    s.color = FLAG[Math.min(FLAG.length - 1, Math.floor(t * FLAG.length))];
+  }
+
   const sx = (x) => offX + (x - minX) * scale;
-  const sy = (y) => offY + (maxY - y) * scale;
+  const sy = (y) => offY + (maxY - y) * scale; 
 
   function strokePart(pts, upto) {
+
     const whole = Math.floor(upto);
     ictx.beginPath();
     ictx.moveTo(sx(pts[0][0]), sy(pts[0][1]));
@@ -122,7 +135,6 @@
       L += Math.hypot(sx(pts[i][0]) - sx(pts[i - 1][0]), sy(pts[i][1]) - sy(pts[i - 1][1]));
     return L;
   }
-
   
   const eqEl = document.getElementById("eq"), eqBox = document.getElementById("eqbox");
   const numEl = document.getElementById("num");
@@ -148,11 +160,13 @@
 
   function redrawDone() {
     ictx.clearRect(0, 0, ink.width, ink.height);
-    for (let i = 0; i < idx; i++) if (items[i].pts.length > 1) strokePart(items[i].pts, items[i].pts.length - 1);
+    for (let i = 0; i < idx; i++) if (items[i].pts.length > 1) {
+      ictx.strokeStyle = items[i].color;
+      strokePart(items[i].pts, items[i].pts.length - 1);
+    }
   }
 
   function durationOf(it) {
-    
     const L = screenLength(it.pts);
     return Math.max(140, Math.min(1400, L * 9)) / speed;
   }
@@ -176,14 +190,14 @@
     requestAnimationFrame(frame);
   }
 
-
+  // the current stroke is re-drawn on the pen layer each frame, then committed to ink
   function redrawCurrent(it, p) {
     const upto = p * (it.pts.length - 1);
-    if (p >= 1) { strokePart(it.pts, upto); return; }
-
+    if (p >= 1) { ictx.strokeStyle = it.color; strokePart(it.pts, upto); return; }
+    // draw the partial stroke on the pen layer so it isn't accumulated twice
     const swap = ictx;
     pctx.lineCap = pctx.lineJoin = "round";
-    pctx.strokeStyle = swap.strokeStyle; pctx.lineWidth = swap.lineWidth;
+    pctx.strokeStyle = it.color; pctx.lineWidth = swap.lineWidth;
     const pts = it.pts, whole = Math.floor(upto);
     pctx.beginPath();
     pctx.moveTo(sx(pts[0][0]), sy(pts[0][1]));
@@ -192,7 +206,7 @@
     const tx = sx(a[0] + (b[0] - a[0]) * f), ty = sy(a[1] + (b[1] - a[1]) * f);
     pctx.lineTo(tx, ty);
     pctx.stroke();
-    pctx.fillStyle = "#b5462f";
+    pctx.fillStyle = "#3a1830";
     pctx.beginPath(); pctx.arc(tx, ty, 3.5, 0, Math.PI * 2); pctx.fill();
   }
 
